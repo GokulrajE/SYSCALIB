@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip = [System.IO.Compression.ZipFile]::OpenRead\\(\"D:\\\\MARS_firmware_with_IMU_v4.zip\"\\); $entry = $zip.Entries | Where-Object { $_.Name -eq \"MARS_firmware_with_IMU_v4.ino\" }; $reader = New-Object System.IO.StreamReader\\($entry.Open\\(\\)\\); $content = $reader.ReadToEnd\\(\\); $reader.Close\\(\\); Write-Host $content)"
+    ]
+  }
+}
