@@ -1,0 +1,40 @@
+{
+  "timestamp": "20261016_172444",
+  "random_calibration": {
+    "n_points": 6000,
+    "optical_enc": {
+      "mean_error_deg": -0.936282,
+      "noise_sd_deg": 0.213563,
+      "n_positions": 12
+    },
+    "magnetic_enc": {
+      "mean_error_deg": -0.762726,
+      "noise_sd_deg": 0.219672,
+      "n_positions": 12
+    }
+  },
+  "incremental_calibration": {
+    "n_points": 18000,
+    "optical_enc": {
+      "mean_error_deg": -6.474055,
+      "noise_sd_deg": 0.003079,
+      "n_positions": 36
+    },
+    "magnetic_enc": {
+      "mean_error_deg": -2.638805,
+      "noise_sd_deg": 0.022057,
+      "n_positions": 36
+    }
+  },
+  "speed_test": {
+    "n_points": 6000,
+    "optical_enc": {
+      "mean_error_deg": -22.633607,
+      "sd_deg": 7.48511
+    },
+    "magnetic_enc": {
+      "mean_error_deg": -3.742345,
+      "sd_deg": 2.195065
+    }
+  }
+}

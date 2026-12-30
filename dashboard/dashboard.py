@@ -416,6 +416,10 @@ class ReportDialog(QDialog):
 
     def __init__(self, rand_data: list, inc_data: list, speed_data: list, parent=None):
         super().__init__(parent)
+        self._rand_data  = rand_data
+        self._inc_data   = inc_data
+        self._speed_data = speed_data
+
         self.setWindowTitle("Calibration Report")
         self.resize(1600, 700)
         self.setStyleSheet(f"background:{BG};")
@@ -453,47 +457,14 @@ class ReportDialog(QDialog):
             hl.addWidget(lb); hl.addStretch(); hl.addWidget(vl)
             return w
 
-        # Settled-window statistics (position calibration cards):
-        # mean_k = mean error in last-3s settled window per target
-        # SD = sqrt( mean( var_k ) ) — pooled noise at each settled position
-        def settled_stats(ds, err_fn):
-            from collections import defaultdict
-            groups = defaultdict(list)
-            for pt in ds:
-                groups[round(pt["target"], 1)].append(pt)
-            per_target_means, per_target_vars = [], []
-            for pts in groups.values():
-                if len(pts) < 10:
-                    continue
-                pts = sorted(pts, key=lambda x: x["time_ms"])
-                t_max = pts[-1]["time_ms"]
-                window = [p for p in pts if t_max - p["time_ms"] <= 3000]
-                if len(window) < 30:
-                    continue
-                errs = np.array([err_fn(p) for p in window])
-                per_target_means.append(float(np.mean(errs)))
-                per_target_vars.append(float(np.var(errs)))
-            if len(per_target_means) < 2:
-                return None, None, 0
-            M  = float(np.mean(per_target_means))
-            sd = float(np.sqrt(np.mean(per_target_vars)))
-            return M, sd, len(per_target_means)
-
         def pos_stat_row(lbl_text, color, err_fn, ds):
-            gm, sd, n = settled_stats(ds, err_fn)
+            gm, sd, n = ReportDialog.settled_stats(ds, err_fn)
             txt = (f"mean err = {gm:+.4f}°    σ = {sd:.4f}°    (n={n} positions)"
                    if gm is not None else "insufficient settled data")
             return _make_stat_lbl(lbl_text, color, txt)
 
-        # Speed test statistics: mean ± SD over all packets
-        def speed_stats(ds, err_fn):
-            if len(ds) < 10:
-                return None, None
-            errs = np.array([err_fn(p) for p in ds])
-            return float(np.mean(errs)), float(np.std(errs))
-
         def spd_stat_row(lbl_text, color, err_fn, ds):
-            m, sd = speed_stats(ds, err_fn)
+            m, sd = ReportDialog.speed_stats(ds, err_fn)
             txt = (f"mean err = {m:+.4f}°    σ = {sd:.4f}°    (n={len(ds):,} pts)"
                    if m is not None else "no data")
             return _make_stat_lbl(lbl_text, color, txt)
@@ -545,7 +516,6 @@ class ReportDialog(QDialog):
             err2_arr = np.array([d["enc2"]   - d["enc1"] for d in speed_data])
             err3_arr = np.array([d["as5600"] - d["enc1"] for d in speed_data])
 
-            # Scatter plot: |speed_cmd| vs encoder error
             spw = pg.PlotWidget()
             spw.setMinimumHeight(280)
             spw.setLabel("left",   "Enc Error (°)",    color=MUTED, size="9pt")
@@ -567,8 +537,26 @@ class ReportDialog(QDialog):
                                       lambda p: p["as5600"] - p["enc1"], speed_data))
 
         cards_row.addWidget(sf, stretch=1)
-
         root.addLayout(cards_row, stretch=1)
+
+        # ── Button row ────────────────────────────────────────────────────────
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+        btn_row.addStretch()
+
+        self._save_lbl = QLabel("")
+        self._save_lbl.setStyleSheet(f"color:{GREEN};font-size:11px;border:none;background:transparent;")
+        btn_row.addWidget(self._save_lbl)
+
+        btn_save = QPushButton("💾  Save Report")
+        btn_save.setFixedHeight(34)
+        btn_save.setStyleSheet(
+            f"QPushButton{{background:{GREEN_L};color:{GREEN};border:1.5px solid {GREEN};"
+            f"border-radius:7px;font-size:13px;font-weight:600;padding:0 20px;}}"
+            f"QPushButton:hover{{background:{GREEN};color:white;}}"
+        )
+        btn_save.clicked.connect(self._save_report)
+        btn_row.addWidget(btn_save)
 
         btn_close = QPushButton("Close")
         btn_close.setFixedHeight(34)
@@ -578,7 +566,107 @@ class ReportDialog(QDialog):
             f"QPushButton:hover{{background:{BLUE};color:white;}}"
         )
         btn_close.clicked.connect(self.accept)
-        root.addWidget(btn_close, alignment=Qt.AlignRight)
+        btn_row.addWidget(btn_close)
+        root.addLayout(btn_row)
+
+    # ── Static stat functions (reused by _save_report) ────────────────────────
+
+    @staticmethod
+    def settled_stats(ds, err_fn):
+        """Settled-window stats for position calibration.
+        Returns (grand_mean, pooled_noise_SD, n_positions)."""
+        from collections import defaultdict
+        groups = defaultdict(list)
+        for pt in ds:
+            groups[round(pt["target"], 1)].append(pt)
+        per_target_means, per_target_vars = [], []
+        for pts in groups.values():
+            if len(pts) < 10:
+                continue
+            pts = sorted(pts, key=lambda x: x["time_ms"])
+            t_max = pts[-1]["time_ms"]
+            window = [p for p in pts if t_max - p["time_ms"] <= 3000]
+            if len(window) < 30:
+                continue
+            errs = np.array([err_fn(p) for p in window])
+            per_target_means.append(float(np.mean(errs)))
+            per_target_vars.append(float(np.var(errs)))
+        if len(per_target_means) < 2:
+            return None, None, 0
+        M  = float(np.mean(per_target_means))
+        sd = float(np.sqrt(np.mean(per_target_vars)))
+        return M, sd, len(per_target_means)
+
+    @staticmethod
+    def speed_stats(ds, err_fn):
+        """Simple mean ± SD over all speed-test packets."""
+        if len(ds) < 10:
+            return None, None
+        errs = np.array([err_fn(p) for p in ds])
+        return float(np.mean(errs)), float(np.std(errs))
+
+    # ── Save report (JSON summary + PNG screenshot) ───────────────────────────
+
+    def _save_report(self):
+        import json
+        os.makedirs("calibration_data", exist_ok=True)
+        ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        # ── Compute summary stats ─────────────────────────────────────────────
+        def _pos_entry(ds):
+            if not ds:
+                return {"n_points": 0}
+            m2, s2, n2 = self.settled_stats(ds, lambda p: p["enc2"]   - p["enc1"])
+            m3, s3, n3 = self.settled_stats(ds, lambda p: p["as5600"] - p["enc1"])
+            return {
+                "n_points": len(ds),
+                "optical_enc": {
+                    "mean_error_deg": round(m2, 6) if m2 is not None else None,
+                    "noise_sd_deg":   round(s2, 6) if s2 is not None else None,
+                    "n_positions":    n2,
+                },
+                "magnetic_enc": {
+                    "mean_error_deg": round(m3, 6) if m3 is not None else None,
+                    "noise_sd_deg":   round(s3, 6) if s3 is not None else None,
+                    "n_positions":    n3,
+                },
+            }
+
+        def _spd_entry(ds):
+            if not ds:
+                return {"n_points": 0}
+            m2, s2 = self.speed_stats(ds, lambda p: p["enc2"]   - p["enc1"])
+            m3, s3 = self.speed_stats(ds, lambda p: p["as5600"] - p["enc1"])
+            return {
+                "n_points": len(ds),
+                "optical_enc": {
+                    "mean_error_deg": round(m2, 6) if m2 is not None else None,
+                    "sd_deg":         round(s2, 6) if s2 is not None else None,
+                },
+                "magnetic_enc": {
+                    "mean_error_deg": round(m3, 6) if m3 is not None else None,
+                    "sd_deg":         round(s3, 6) if s3 is not None else None,
+                },
+            }
+
+        summary = {
+            "timestamp":              ts,
+            "random_calibration":     _pos_entry(self._rand_data),
+            "incremental_calibration": _pos_entry(self._inc_data),
+            "speed_test":             _spd_entry(self._speed_data),
+        }
+
+        json_path = os.path.join("calibration_data", f"summary_{ts}.json")
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(summary, f, indent=2)
+
+        # ── Screenshot of this dialog ─────────────────────────────────────────
+        QApplication.processEvents()          # let plots finish rendering
+        pixmap = self.grab()
+        png_path = os.path.join("calibration_data", f"report_{ts}.png")
+        pixmap.save(png_path, "PNG")
+
+        self._save_lbl.setText(f"Saved → summary_{ts}.json  +  report_{ts}.png")
 
 
 # ── Main window ───────────────────────────────────────────────────────────────
